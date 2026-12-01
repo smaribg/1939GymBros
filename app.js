@@ -778,19 +778,19 @@ async function memberView(mount, id) {
   }));
 }
 
-// Every exercise done adds its item (the same one its workout shows for it) to the group's arsenal
+// Every finished workout adds what its total weighs (the same items its summary shows) to the group's arsenal
 async function arsenalView(mount) {
   const workouts = check(await sb.from('workouts')
-    .select('id, workout_exercises(exercises(*), entries(absent, sets))')
-    .order('started_at', { ascending: false }));
+    .select('id, finished_at, workout_exercises(exercises(*), entries(absent, sets))')
+    .order('started_at', { ascending: false })).filter(w => w.finished_at);
   const items = new Map(); // name -> { name, icon, kg, count }
-  let exercises = 0;
+  let done = 0;
   for (const w of workouts) {
-    for (const we of w.workout_exercises) {
-      const kg = kgTotal(we.entries.flatMap(e => (e.absent ? [] : e.sets)), we.exercises);
-      const u = ww2Units(Math.round(kg), w.id)[0];
-      if (!u) continue;
-      exercises++;
+    const kg = w.workout_exercises.reduce((sum, we) => sum + kgTotal(we.entries.flatMap(e => (e.absent ? [] : e.sets)), we.exercises), 0);
+    const units = ww2Units(Math.round(kg), w.id);
+    if (!units.length) continue;
+    done++;
+    for (const u of units) {
       if (!items.has(u.name)) items.set(u.name, { ...u, count: 0 });
       items.get(u.name).count += u.count;
     }
@@ -800,11 +800,11 @@ async function arsenalView(mount) {
   mount(`
     <a class="back" href="#/">${CHEVRON}Home</a>
     <h1>Arsenal</h1>
-    <p class="sub">Each exercise you do adds the item its total weighs the most like</p>
+    <p class="sub">Everything your finished workouts have lifted, as on each workout’s summary</p>
     ${statsHtml([
       { icon: 'trophy', value: all.reduce((n, u) => n + u.count, 0), label: 'items lifted', tone: 'orange' },
       { icon: 'plates', value: `${all.length}/${WW2_ITEMS.length}`, label: 'collected' },
-      { icon: 'dumbbell', value: exercises, label: `exercise${exercises === 1 ? '' : 's'} done` },
+      { icon: 'dumbbell', value: done, label: `workout${done === 1 ? '' : 's'} done` },
     ])}
     ${WW2_GROUPS.map(([title, icons]) => {
       const group = all.filter(u => icons.includes(u.icon));
